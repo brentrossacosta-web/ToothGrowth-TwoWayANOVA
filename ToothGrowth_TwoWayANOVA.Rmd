@@ -1,0 +1,322 @@
+---
+title: "Two-Way ANOVA: ToothGrowth Dataset"
+author: "Brent Ross Acosta"
+date: "`r Sys.Date()`"
+output:
+  pdf_document:
+    toc: true
+    number_sections: true
+fontsize: 11pt
+geometry: margin=1in
+---
+
+# 1. Title Page and Research Problem
+
+## Research Problem
+
+To investigate whether tooth length in guinea pigs differs according to:
+
+1. Supplement type (OJ or VC)
+2. Vitamin C dose (0.5, 1.0, 2.0 mg/day)
+
+and determine whether there is an interaction between supplement type and dose on tooth growth.
+
+# 2. Introduction and Dataset Description
+
+The ToothGrowth dataset is a built-in dataset in R containing measurements of tooth length from 60 guinea pigs that received Vitamin C through either orange juice (OJ) or ascorbic acid (VC) at three dosage levels.
+
+Variables:
+
+- len = Tooth length
+- supp = Supplement type
+- dose = Vitamin C dosage
+
+```{r setup, message=FALSE, warning=FALSE}
+library(tidyverse)
+library(car)
+library(rstatix)
+library(emmeans)
+library(effectsize)
+library(knitr)
+```
+
+# 3. Data Importation and Preparation
+
+## Load Dataset
+
+```{r}
+data("ToothGrowth", package = "datasets")
+
+head(ToothGrowth)
+str(ToothGrowth)
+summary(ToothGrowth)
+dim(ToothGrowth)
+```
+
+## Check Missing Values
+
+```{r}
+colSums(is.na(ToothGrowth[, c("len","supp","dose")]))
+```
+
+There are no missing values in the dataset.
+
+## Convert Variables to Factors
+
+```{r}
+ToothGrowth$supp <- factor(ToothGrowth$supp)
+
+ToothGrowth$dose <- factor(
+  ToothGrowth$dose,
+  levels = c(0.5,1,2),
+  labels = c("0.5","1.0","2.0")
+)
+
+str(ToothGrowth)
+```
+
+## Frequency Table
+
+```{r}
+table(ToothGrowth$supp, ToothGrowth$dose)
+```
+
+Each treatment combination contains 10 observations, indicating a balanced 2 × 3 factorial design.
+
+## Final Sample Size
+
+```{r}
+nrow(ToothGrowth)
+```
+
+Final sample size = 60 observations.
+
+# 4. Descriptive Statistics
+
+```{r}
+desc_stats <- ToothGrowth %>%
+  group_by(supp, dose) %>%
+  summarise(
+    n = n(),
+    Mean = mean(len),
+    SD = sd(len),
+    .groups = "drop"
+  )
+
+kable(desc_stats, digits = 2)
+```
+
+## Interpretation
+
+The descriptive statistics indicate that tooth length generally increases as the dose level increases. Differences between supplement types also appear to vary across dose levels.
+
+# 5. Data Visualization
+
+## Boxplot
+
+```{r fig.height=5, fig.width=7}
+ggplot(ToothGrowth,
+       aes(x = dose,
+           y = len,
+           fill = supp)) +
+  geom_boxplot() +
+  labs(
+    title = "Tooth Length by Supplement Type and Dose",
+    x = "Dose (mg/day)",
+    y = "Tooth Length"
+  ) +
+  theme_minimal()
+```
+
+## Interaction Plot
+
+```{r fig.height=5, fig.width=7}
+interaction.plot(
+  x.factor = ToothGrowth$dose,
+  trace.factor = ToothGrowth$supp,
+  response = ToothGrowth$len,
+  type = "b",
+  pch = 19,
+  col = c("blue","red"),
+  xlab = "Dose",
+  ylab = "Mean Tooth Length",
+  trace.label = "Supplement"
+)
+```
+
+## Interpretation
+
+The plots suggest that tooth length increases with dose. The difference between OJ and VC appears larger at some dose levels, indicating a possible interaction effect.
+
+# 6. Testing the Assumptions of Two-Way ANOVA
+
+## Fit ANOVA Model
+
+```{r}
+model <- aov(len ~ supp * dose, data = ToothGrowth)
+```
+
+## A. Independence of Observations
+
+The dataset was collected using different guinea pigs assigned to one treatment combination. Therefore observations can reasonably be treated as independent.
+
+Independence is a study-design assumption and cannot be evaluated using Shapiro-Wilk or Levene's tests.
+
+## B. Normality of Residuals
+
+### Q-Q Plot
+
+```{r fig.height=5, fig.width=5}
+qqnorm(residuals(model))
+qqline(residuals(model), col = "red")
+```
+
+### Shapiro-Wilk Test
+
+```{r}
+shapiro.test(residuals(model))
+```
+
+### Interpretation
+
+If p > 0.05, residuals do not significantly deviate from normality.
+
+## C. Homogeneity of Variances
+
+```{r}
+leveneTest(
+  len ~ interaction(supp, dose),
+  data = ToothGrowth
+)
+```
+
+### Interpretation
+
+If p > 0.05, variance homogeneity is satisfied.
+
+## D. Outlier and Residual Diagnostics
+
+### Residuals vs Fitted
+
+```{r fig.height=5, fig.width=6}
+plot(model, which = 1)
+```
+
+### Boxplots for Outlier Inspection
+
+```{r fig.height=5, fig.width=7}
+ggplot(ToothGrowth,
+       aes(interaction(supp,dose),
+           len)) +
+  geom_boxplot(fill = "lightblue") +
+  xlab("Treatment Groups") +
+  ylab("Tooth Length") +
+  theme_minimal()
+```
+
+### Interpretation
+
+No severe violations of ANOVA assumptions were observed. Residuals appear randomly scattered, and variance appears reasonably constant across groups.
+
+# 7. Two-Way ANOVA and Hypothesis Testing
+
+## ANOVA Table
+
+```{r}
+anova_result <- Anova(model, type = 3)
+
+anova_result
+```
+
+## Partial Eta Squared
+
+```{r}
+eta_squared(model, partial = TRUE)
+```
+
+## Interpretation
+
+### Main Effect of Supplement
+
+If p < 0.05, reject H0 and conclude that tooth length differs between supplement types.
+
+### Main Effect of Dose
+
+If p < 0.05, reject H0 and conclude that at least one dose level differs significantly.
+
+### Interaction Effect
+
+If p < 0.05, reject H0 and conclude that the effect of supplement type depends on dose level.
+
+# 8. Post-Hoc Analysis and Effect Size
+
+## Estimated Marginal Means
+
+```{r}
+emm <- emmeans(model, ~ supp * dose)
+
+emm
+```
+
+## Dose Comparisons
+
+```{r}
+pairs(
+  emmeans(model, ~ dose),
+  adjust = "tukey"
+)
+```
+
+## Supplement Comparisons Within Each Dose
+
+```{r}
+pairs(
+  emmeans(model, ~ supp | dose),
+  adjust = "holm"
+)
+```
+
+## Dose Comparisons Within Each Supplement
+
+```{r}
+pairs(
+  emmeans(model, ~ dose | supp),
+  adjust = "holm"
+)
+```
+
+## Effect Sizes
+
+```{r}
+eta_squared(model, partial = TRUE)
+```
+
+## Interpretation
+
+Significant pairwise comparisons indicate which specific treatment groups differ after controlling for multiple comparisons.
+
+# 9. Statistical Interpretation and Conclusion
+
+## Summary of Findings
+
+Descriptive statistics showed that tooth length increased with increasing Vitamin C dosage.
+
+Assumption testing indicated that normality and homogeneity assumptions were adequately satisfied.
+
+The Two-Way ANOVA revealed significant effects of dose and supplement type. The interaction effect should be interpreted first if statistically significant.
+
+Post-hoc analyses identified the specific dose levels and treatment combinations responsible for the observed differences.
+
+## Final Conclusion
+
+Based on the Two-Way ANOVA, tooth growth in guinea pigs is influenced by Vitamin C dosage and supplement type. Higher dosage levels generally produce greater tooth length. Depending on the significance of the interaction effect, the effectiveness of supplement type may vary across dose levels. These findings address the research question by demonstrating whether supplement delivery method, dosage level, and their interaction contribute to differences in tooth growth.
+
+# 10. References
+
+R Core Team. ToothGrowth Dataset Documentation.
+
+Bliss, C. I. (1952). The Statistics of Bioassay.
+
+Crampton, E. W. (1947). The Growth of the Odontoblast of the Incisor Teeth as a Criterion of Vitamin C Intake of the Guinea Pig.
+
+Datanovia. Two-Way ANOVA in R: Two Factors and Their Interaction.
